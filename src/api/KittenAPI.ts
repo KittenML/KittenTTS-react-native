@@ -181,6 +181,11 @@ export class KittenAPI {
       try {
         let response: FetchResponseLike;
         try {
+          // A custom fetch may not check an already-aborted signal. Never send
+          // a request after cancellation, including after retry backoff.
+          if (signal?.aborted || this.closed?.signal.aborted) {
+            throw new Error('Request already cancelled.');
+          }
           response = await this.fetch(`${this.baseUrl}${path}`, {
             method: init.method,
             headers,
