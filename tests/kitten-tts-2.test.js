@@ -460,6 +460,30 @@ test('timeouts, signals and dispose() each end a request with their own code', a
   await rejectsWith(tts.generate('Hi.'), error => assert.equal(error.code, 'ENGINE_NOT_READY'));
 });
 
+test('an already cancelled generation does not call the transport', async () => {
+  const fetch = apiFetch(response(200, pcm([0.1]), AUDIO));
+  const tts = await TestKittenTTS2.create({ model: 'kitten-tts-2', apiKey: KEY, fetch });
+  const controller = new AbortController();
+  controller.abort();
+
+  await rejectsWith(tts.generate('Hi.', { signal: controller.signal }), error => {
+    assert.equal(error.code, 'CANCELLED');
+  });
+  assert.equal(fetch.calls.length, 1, 'only the initial voice-list request was sent');
+});
+
+test('a cancellation during retry backoff prevents a second generation request', async () => {
+  const fetch = apiFetch(response(503, '{}'), response(200, pcm([0.1]), AUDIO));
+  const tts = await TestKittenTTS2.create({ model: 'kitten-tts-2', apiKey: KEY, fetch });
+  const controller = new AbortController();
+  tts.api.sleep = async () => controller.abort();
+
+  await rejectsWith(tts.generate('Hi.', { signal: controller.signal }), error => {
+    assert.equal(error.code, 'CANCELLED');
+  });
+  assert.equal(fetch.calls.length, 2, 'the failed generation was not retried');
+});
+
 test('a 200 that is not audio is an error, not noise', async () => {
   const html = response(200, '<html>Bad gateway</html>', { 'content-type': 'text/html; charset=utf-8' });
   const tts = await TestKittenTTS2.create({ model: 'kitten-tts-2', apiKey: KEY, fetch: apiFetch(html) });
